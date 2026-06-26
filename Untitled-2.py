@@ -1,60 +1,70 @@
+import requests
 import matplotlib.pyplot as plt
-import numpy as np
+import time
+from collections import defaultdict
 
 my_lat = 28
 my_lon = 77
 
-lat = lat_o
-lon = lon_o
+# store position history for each aircraft
+# defaultdict gives empty list for new aircraft automatically
+paths = defaultdict(list)
 
-# how far the aircraft is from us in degrees
-dx = lon - my_lon  # east/west difference
-dy = lat - my_lat  # north/south difference
+url = "https://opensky-network.org/api/states/all?lamin=20&lomin=68&lamax=32&lomax=80"
 
-# create the plot and set background to black
+plt.ion()  # interactive mode — lets us update plot without closing it
 fig, ax = plt.subplots(figsize=(8, 8))
-ax.set_facecolor('black')        # plot area black
-fig.patch.set_facecolor('black') # outer area black
 
-# draw range rings (like a real radar)
-# each circle represents 10 degrees of distance from center
-for r in [10, 20, 30, 40, 50]:
-    circle = plt.Circle((0, 0), r,        # centered at origin (us)
-                        color='green',
-                        fill=False,        # just the outline, not filled
-                        linewidth=0.5,
-                        alpha=0.5)         # semi transparent
-    ax.add_patch(circle)
+while True:
+    response = requests.get(url)
+    data = response.json()
 
-# draw the + crosshair lines through center
-ax.axhline(0, color='green', linewidth=0.5, alpha=0.5)  # horizontal line
-ax.axvline(0, color='green', linewidth=0.5, alpha=0.5)  # vertical line
+    ax.cla()  # clear previous frame
+    ax.set_facecolor('black')
+    fig.patch.set_facecolor('black')
 
-# plot our location as a green square at center (0,0)
-ax.plot(0, 0, 'gs', markersize=10)
-ax.annotate('Me', (0, 0), color='green',
-            textcoords="offset points", xytext=(8, 8))  # label offset so it doesnt overlap
+    # range rings
+    for r in [2, 4, 6, 8, 10]:
+        circle = plt.Circle((0, 0), r, color='green', fill=False, linewidth=0.5, alpha=0.5)
+        ax.add_patch(circle)
 
-# plot aircraft as red triangle at its relative position
-ax.plot(dx, dy, 'r^', markersize=12)
-ax.annotate(f'Aircraft\n({lat:.2f}°N, {lon:.2f}°E)', (dx, dy),
-            color='red',
-            textcoords="offset points", xytext=(8, 8))
+    ax.axhline(0, color='green', linewidth=0.5, alpha=0.5)
+    ax.axvline(0, color='green', linewidth=0.5, alpha=0.5)
+    ax.plot(0, 0, 'gs', markersize=10)
+    ax.annotate('Me', (0, 0), color='green', textcoords="offset points", xytext=(8, 8))
 
-# draw dashed line from us to aircraft showing direction
-ax.plot([0, dx], [0, dy], 'g--', linewidth=0.8, alpha=0.7)
+    for aircraft in data['states']:
+        lon = aircraft[5]
+        lat = aircraft[6]
+        callsign = aircraft[1].strip() if aircraft[1] else ''
+        icao = aircraft[0]
 
-# set the radar view limits — 50 degrees in each direction
-ax.set_xlim(-50, 50)
-ax.set_ylim(-50, 50)
+        if lon is None or lat is None:
+            continue
 
-# style the title and axis ticks green to match radar look
-ax.set_title('RADAR', color='green', fontsize=16)
-ax.tick_params(colors='green')
+        dx = lon - my_lon
+        dy = lat - my_lat
 
-# make the border green too
-for spine in ax.spines.values():
-    spine.set_edgecolor('green')
+        # append current position to this aircraft's path
+        paths[icao].append((dx, dy))
 
-plt.tight_layout()
-plt.show()
+        # draw the path trail
+        if len(paths[icao]) > 1:
+            xs = [p[0] for p in paths[icao]]
+            ys = [p[1] for p in paths[icao]]
+            ax.plot(xs, ys, 'g-', linewidth=0.8, alpha=0.4)  # green trail
+
+        # draw current position
+        ax.plot(dx, dy, 'r^', markersize=8)
+        ax.annotate(callsign, (dx, dy), color='red',
+                    fontsize=6, textcoords="offset points", xytext=(4, 4))
+
+    ax.set_xlim(-10, 10)
+    ax.set_ylim(-10, 10)
+    ax.set_title('LIVE RADAR', color='green', fontsize=16)
+    ax.tick_params(colors='green')
+    for spine in ax.spines.values():
+        spine.set_edgecolor('green')
+
+    plt.pause(0.1)   # small pause to render
+    time.sleep(10)   # fetch new data every 10 seconds
